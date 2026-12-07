@@ -816,28 +816,48 @@ window.addEventListener('load', function () {
       c.fillStyle = '#fff2b8'; c.fillRect(x + 4, y - 1, (len * 0.4) | 0, 1);
       c.fillStyle = '#f3d27a'; c.fillRect(x + len - 6, y - 1, 4, 1);
     }
-    // two layers of distant hills
+    // two layers of distant hills (each returns its ridge line so things can stand on it)
     const hill = (base, amp, f, col, dots) => {
-      const ph = R() * TAU;
+      const ph = R() * TAU, tops = new Int16Array(W);
       for (let x = 0; x < W; x++) {
         const top = Math.round(base - amp * (0.5 + 0.5 * Math.sin(x * f + ph)) - amp * 0.4 * Math.sin(x * f * 2.7 + ph * 2));
+        tops[x] = top;
         c.fillStyle = col; c.fillRect(x, top, 1, H - top);
         if (dots && hash2(x, top) > 0.8) { c.fillStyle = dots; c.fillRect(x, top - 1, 1, 2); }
       }
+      return tops;
     };
     hill(horizon + 18, 22, 0.017, '#4c6f9e', null);
-    // a far castle on the ridge, white towers with red roofs (image 4)
-    const cx = (W * (0.3 + R() * 0.4)) | 0, cy = horizon + 2;
-    const tower = (x, top, w) => {
-      c.fillStyle = '#d9dee2'; c.fillRect(x, top, w, cy + 14 - top);
-      c.fillStyle = '#a7b0b9'; c.fillRect(x + w - 1, top, 1, cy + 14 - top);
-      for (let i = 0; i < Math.ceil(w / 2) + 1; i++) { c.fillStyle = i < 2 ? '#e2b44a' : '#c4552a'; c.fillRect(x + i, top - 1 - (Math.ceil(w / 2) - i), Math.max(1, w - 2 * i), 1); }
-      c.fillStyle = '#2a3140'; c.fillRect(x + (w >> 1), top + 4, 1, 2);
-    };
-    tower(cx, cy - 8, 5); tower(cx + 6, cy - 14, 6); tower(cx + 13, cy - 6, 5); tower(cx - 5, cy - 2, 4);
-    c.fillStyle = '#c9cfd4'; c.fillRect(cx - 4, cy + 4, 22, 10);
-    hill(horizon + 34, 16, 0.024, '#3f7f6c', '#2a5a4a');
-    // fade the very top a little so the gilded ASCII field shows through
+    const ridge = hill(horizon + 34, 16, 0.024, '#3f7f6c', '#2a5a4a');
+    // a far castle, white towers with red roofs (image 4), built on the nearer ridge.
+    // It goes on the flattest stretch where the battlefield in front leaves it fully in view, or nowhere.
+    const CW = 24, fg = new Int16Array(W);
+    for (let x = 0; x < W; x++) fg[x] = surfaceY(x);
+    let best = null;
+    for (let x0 = Math.round(W * 0.24); x0 + CW < W * 0.76; x0 += 2) {
+      let lo = -1e9, hi = 1e9, ok = true;
+      for (let x = x0; x < x0 + CW; x++) {
+        lo = Math.max(lo, ridge[x]); hi = Math.min(hi, ridge[x]);
+        if (fg[x] <= ridge[x] + 2) { ok = false; break; }
+      }
+      if (!ok) continue;
+      const score = (lo - hi) + R() * 2; // flatness, with a little variety
+      if (!best || score < best.score) best = { x0, base: lo + 1, score };
+    }
+    if (best) {
+      const B = best.base, cx = best.x0 + 5;
+      const tower = (x, top, w) => {
+        c.fillStyle = '#d9dee2'; c.fillRect(x, top, w, B - top);
+        c.fillStyle = '#a7b0b9'; c.fillRect(x + w - 1, top, 1, B - top);
+        for (let i = 0; i < Math.ceil(w / 2) + 1; i++) { c.fillStyle = i < 2 ? '#e2b44a' : '#c4552a'; c.fillRect(x + i, top - 1 - (Math.ceil(w / 2) - i), Math.max(1, w - 2 * i), 1); }
+        c.fillStyle = '#2a3140'; c.fillRect(x + (w >> 1), top + 4, 1, 2);
+      };
+      c.fillStyle = '#c9cfd4'; c.fillRect(cx - 4, B - 10, 22, 10);           // curtain wall, down to the ridge
+      c.fillStyle = '#e8ecef'; for (let x = cx - 4; x < cx + 18; x += 2) c.fillRect(x, B - 11, 1, 1);
+      tower(cx - 5, B - 16, 4); tower(cx, B - 22, 5); tower(cx + 6, B - 28, 6); tower(cx + 13, B - 20, 5);
+      c.fillStyle = '#2a5a4a'; for (let x = cx - 6; x < cx + 20; x++) if (hash2(x, B) > 0.55) c.fillRect(x, B - 1, 1, 2); // shrubs at the foot
+    }
+    // fade the very top a little so the mosaic sky shows through
     const g = c.createLinearGradient(0, 0, 0, horizon * 0.8);
     g.addColorStop(0, 'rgba(0,0,0,0.42)'); g.addColorStop(1, 'rgba(0,0,0,0)');
     c.globalCompositeOperation = 'destination-out'; c.fillStyle = g; c.fillRect(0, 0, W, horizon);
