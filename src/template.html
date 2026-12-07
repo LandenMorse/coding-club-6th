@@ -229,7 +229,7 @@ window.addEventListener('load', function () {
   }
 
   /* ------------------------------ tunables ------------------------------ */
-  const FOV = 40, CAM_Z = 16, BASE_Z = -12, LIFT = 11, MARGIN = 1.3, DEPTH = 0.3, MAX_CELLS = 45000;
+  const FOV = 40, CAM_Z = 16, DEPTH = 0.3;
 
   /* ------------------------------ renderer ------------------------------ */
   let renderer;
@@ -249,169 +249,223 @@ window.addEventListener('load', function () {
   const camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 120);
   camera.position.set(0, 0, CAM_Z);
 
-  /* ---------------------- glyph atlas: ink-ranked + star glyphs ---------------------- */
-  const CELL_W = 48, CELL_H = 80, COLS = 10, ATLAS = 512;
-  const GLYPH_FONT = '600 66px ui-monospace, SFMono-Regular, Menlo, Consolas, "DejaVu Sans Mono", "Liberation Mono", monospace';
-  const CANDIDATES = (" .,:;'`-~=+*^<>/\\|()[]{}!?#%&@$§xoXO0").split('');
-  const STARS = ['*', '+', 'x'];
-  function buildAtlas() {
-    const scratch = document.createElement('canvas');
-    scratch.width = CELL_W; scratch.height = CELL_H;
-    const sc = scratch.getContext('2d', { willReadFrequently: true });
-    const ink = (ch) => {
-      sc.clearRect(0, 0, CELL_W, CELL_H);
-      sc.font = GLYPH_FONT; sc.textAlign = 'center'; sc.textBaseline = 'middle'; sc.fillStyle = '#fff';
-      sc.fillText(ch, CELL_W / 2, CELL_H / 2 + 2);
-      const d = sc.getImageData(0, 0, CELL_W, CELL_H).data;
-      let s = 0; for (let i = 3; i < d.length; i += 4) s += d[i];
-      return s;
-    };
-    const ranked = CANDIDATES.map((ch) => ({ ch, ink: ch === ' ' ? 0 : ink(ch) })).sort((a, b) => a.ink - b.ink);
-    const all = ranked.map((g) => g.ch).concat(STARS);
-    const cv = document.createElement('canvas');
-    cv.width = cv.height = ATLAS;
-    const cx = cv.getContext('2d');
-    cx.font = GLYPH_FONT; cx.textAlign = 'center'; cx.textBaseline = 'middle'; cx.fillStyle = '#fff';
-    all.forEach((ch, i) => { const col = i % COLS, row = Math.floor(i / COLS); cx.fillText(ch, col * CELL_W + CELL_W / 2, row * CELL_H + CELL_H / 2 + 2); });
-    const tex = new THREE.CanvasTexture(cv);
-    tex.minFilter = THREE.LinearMipmapLinearFilter; tex.magFilter = THREE.LinearFilter; tex.generateMipmaps = true;
-    tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-    return { tex, count: ranked.length };
-  }
-  const atlas = buildAtlas();
-
-  /* ------------- the field: a curved 3D plane of gilded ASCII under a lapis night ------------- */
-  const VERT = `
-    attribute vec2 aCell;
-    attribute float aSeed;
-    uniform float uTime, uBase, uBowl, uPointerAmp, uAspect, uCount, uDim;
-    uniform vec2 uPointer, uCell, uHalf, uAtlasGrid, uCellUV, uClear;
-    varying vec2 vUv;
-    varying vec3 vCol;
-    float hash(float n) { return fract(sin(n) * 43758.5453123); }
-    float surf(vec2 p) {
-      float r = length(p);
-      float z = uBase + uBowl * r * r;
-      z += sin(r * 0.55 - uTime * 1.1) * 0.45;
-      z += sin(p.x * 0.33 + uTime * 0.6) * sin(p.y * 0.41 - uTime * 0.5) * 0.85;
-      vec2 d = p - uPointer;
-      z += uPointerAmp * 3.2 * exp(-dot(d, d) * 0.06);
-      return z;
-    }
-    void main() {
-      vec2 p = aCell;
-      float e = 0.3;
-      float z  = surf(p);
-      float zx = (surf(p + vec2(e, 0.0)) - surf(p - vec2(e, 0.0))) / (2.0 * e);
-      float zy = (surf(p + vec2(0.0, e)) - surf(p - vec2(0.0, e))) / (2.0 * e);
-      vec3 tx = normalize(vec3(1.0, 0.0, zx));
-      vec3 n  = normalize(vec3(-zx, -zy, 1.0));
-      vec3 ty = cross(n, tx);
-      vec3 c  = vec3(p, z);
-      vec3 wp = c + tx * position.x * uCell.x + ty * position.y * uCell.y;
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(wp, 1.0);
-
-      vec4 cc = projectionMatrix * modelViewMatrix * vec4(c, 1.0);
-      vec2 ndc = cc.xy / cc.w;
-      vec2 q = max(abs(ndc) - uClear, 0.0) * vec2(uAspect, 1.0);
-      float m = smoothstep(0.0, 0.5, length(q));
-
-      float r = length(p);
-      float wave = z - (uBase + uBowl * r * r);
-      float scanY = mix(-uHalf.y, uHalf.y, fract(uTime * 0.07));
-      float sd = (p.y - scanY) / 0.9;
-      float scan = exp(-sd * sd);
-      vec2 pd = p - uPointer;
-
-      float b = mix(0.05, 0.5, m);
-      b += wave * 0.16 * (0.25 + 0.75 * m);
-      b += scan * (0.14 + 0.45 * m);
-      b += uPointerAmp * exp(-dot(pd, pd) * 0.05) * 0.6;
-
-      float tick = floor(uTime * 5.0 + aSeed * 37.0);
-      float h1 = hash(aSeed * 91.7 + tick * 3.17);
-      float h2 = hash(aSeed * 13.1 + tick * 7.31);
-      float jit = (hash(aSeed * 7.7) - 0.5) * 0.22 + (h1 - 0.5) * 0.45 * step(0.82, h2);
-      float sat = 1.0 - exp(-1.5 * max(b, 0.0));
-      float v = clamp(sat + jit * (0.35 + 0.65 * m), 0.0, 0.999);
-      float idx = floor(v * uCount);
-
-      // gold stars scattered through the night (twinkle)
-      float st = hash(aSeed * 3.31);
-      float tw = 0.0;
-      if (st > 0.982) {
-        idx = uCount + floor(hash(aSeed * 5.1) * 3.0);
-        tw = 0.55 + 0.45 * sin(uTime * (1.5 + hash(aSeed * 9.3) * 2.5) + aSeed * 40.0);
-      }
-      float col = mod(idx, uAtlasGrid.x);
-      float row = floor(idx / uAtlasGrid.x);
-      vUv = vec2((col + uv.x) * uCellUV.x, 1.0 - (row + 1.0 - uv.y) * uCellUV.y);
-
-      float dist = -(modelViewMatrix * vec4(c, 1.0)).z;
-      float depthFade = mix(0.55, 1.0, smoothstep(36.0, 20.0, dist));
-      float I = (0.2 + 0.8 * clamp(b, 0.0, 1.0)) * depthFade;
-
-      // illuminated palette: verdigris knots drifting through gold leaf
-      float nz = sin(p.x * 0.23 + uTime * 0.15) * sin(p.y * 0.29 - uTime * 0.12) + 0.35 * sin((p.x + p.y) * 0.6 + uTime * 0.3);
-      vec3 gold = vec3(0.95, 0.72, 0.28);
-      vec3 verd = vec3(0.33, 0.72, 0.62);
-      vec3 base = mix(gold, verd, smoothstep(0.1, 0.55, nz));
-      base = mix(base, vec3(0.75, 0.2, 0.15), step(0.996, hash(aSeed * 1.7)) * 0.8); // the odd rubric-red cell
-      vCol = base * I;
-      if (tw > 0.0) vCol = vec3(1.0, 0.86, 0.45) * (0.5 + 0.7 * tw);
-      vCol *= uDim;
-    }`;
-  const FRAG = `
-    uniform sampler2D uAtlas;
-    varying vec2 vUv;
-    varying vec3 vCol;
-    void main() {
-      float a = texture2D(uAtlas, vUv).a;
-      gl_FragColor = vec4(vCol * a, a);
-    }`;
+  /* =================== the heavens: lapis mosaic, gilded stars, sun & moon =================== */
+  const SKY_Z = -18, STAR_Z = -8;
   const U = {
-    uTime: { value: 0 }, uBase: { value: BASE_Z }, uBowl: { value: 0.02 },
-    uPointer: { value: new THREE.Vector2(999, 999) }, uPointerAmp: { value: 0 },
-    uCell: { value: new THREE.Vector2(0.18, 0.3) }, uHalf: { value: new THREE.Vector2(20, 12) },
-    uAtlas: { value: atlas.tex }, uAtlasGrid: { value: new THREE.Vector2(COLS, 6) },
-    uCellUV: { value: new THREE.Vector2(CELL_W / ATLAS, CELL_H / ATLAS) }, uCount: { value: atlas.count },
+    uTime: { value: 0 }, uPointer: { value: new THREE.Vector2(999, 999) }, uPointerAmp: { value: 0 },
     uClear: { value: new THREE.Vector2(0.6, 0.5) }, uAspect: { value: 1 }, uDim: { value: 1 },
+    uHalf: { value: new THREE.Vector2(20, 12) }, uTile: { value: 0.2 }, uAtlas: { value: null },
   };
-  const planeMat = new THREE.ShaderMaterial({
-    uniforms: U, vertexShader: VERT, fragmentShader: FRAG,
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+
+  // Lapis mosaic: small tesserae laid in swirling bands (image 5), deeper at the top and paler toward
+  // the horizon (image 7), with dark grout between the tiles.
+  const skyMat = new THREE.ShaderMaterial({
+    uniforms: U, depthWrite: false,
+    vertexShader: `
+      varying vec2 vP;
+      void main() { vP = (modelMatrix * vec4(position, 1.0)).xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `
+      uniform float uTime, uTile, uDim;
+      uniform vec2 uHalf;
+      varying vec2 vP;
+      float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      void main() {
+        vec2 g = vP / uTile;
+        float row = floor(g.y);
+        g.x += mod(row, 2.0) * 0.5;                    // stagger the rows like laid tiles
+        vec2 id = floor(g), f = fract(g);
+        vec2 c = (id + 0.5) * uTile;                   // every tile takes one colour, from its centre
+        float r = h21(id), r2 = h21(id + 17.3);
+        float flow = c.y * 0.85 + sin(c.x * 0.32 + uTime * 0.04) * 1.1 + sin(c.x * 0.09 - c.y * 0.25 + 1.7) * 2.2;
+        float band = sin(flow * 2.4 + r * 0.9);
+        vec3 deep = vec3(0.05, 0.09, 0.30), mid = vec3(0.10, 0.17, 0.47), pale = vec3(0.20, 0.31, 0.64), ink = vec3(0.03, 0.05, 0.18);
+        vec3 col = mix(deep, mid, smoothstep(-0.5, 0.6, band));
+        col = mix(col, pale, smoothstep(0.75, 1.0, band + r * 0.25) * 0.75);
+        col = mix(col, ink, step(0.93, r2) * 0.6);
+        col *= 0.86 + r * 0.26;
+        float t = clamp((c.y + uHalf.y) / (2.0 * uHalf.y), 0.0, 1.0);
+        col *= mix(1.3, 0.72, t);                      // night deepens upward
+        float e = min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y));
+        col *= mix(0.45, 1.0, smoothstep(0.04, 0.14, e));
+        gl_FragColor = vec4(col * uDim, 1.0);
+      }`,
   });
-  let planeMesh = null;
-  const quad = new THREE.PlaneGeometry(1, 1);
-  function buildPlane(halfW, halfH, py) {
-    let px = py * (CELL_W / CELL_H);
-    let cols = Math.ceil((halfW * 2) / px), rows = Math.ceil((halfH * 2) / py);
-    if (cols * rows > MAX_CELLS) {
-      const k = Math.sqrt((cols * rows) / MAX_CELLS);
-      py *= k; px *= k;
-      cols = Math.ceil((halfW * 2) / px); rows = Math.ceil((halfH * 2) / py);
+  const skyMesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), skyMat);
+  skyMesh.position.z = SKY_Z; skyMesh.renderOrder = -2; skyMesh.frustumCulled = false;
+  scene.add(skyMesh);
+
+  // Pixel art helper: draw with canvas paths, then snap alpha so every pixel is either ink or nothing.
+  function pixelArt(w, h, draw) {
+    const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+    const c = cv.getContext('2d'); draw(c);
+    const img = c.getImageData(0, 0, w, h), d = img.data;
+    for (let i = 3; i < d.length; i += 4) d[i] = d[i] > 110 ? 255 : 0;
+    c.putImageData(img, 0, 0);
+    return cv;
+  }
+  function starPath(c, cx, cy, n, ro, ri, rot) {
+    c.beginPath();
+    for (let i = 0; i < n * 2; i++) {
+      const a = rot + (i * Math.PI) / n, r = i & 1 ? ri : ro;
+      c.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r);
     }
-    const n = cols * rows;
-    const cells = new Float32Array(n * 2), seeds = new Float32Array(n);
-    let k = 0;
-    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++, k++) {
-      cells[k * 2] = (c - (cols - 1) / 2) * px;
-      cells[k * 2 + 1] = (r - (rows - 1) / 2) * py;
-      seeds[k] = Math.random();
+    c.closePath();
+  }
+  // four kinds of manuscript star: 8-point (image 5), 12-ray sunburst (image 6), 6-point and 4-point sparks (image 7)
+  const STAR_KINDS = [[8, 0.42], [12, 0.3], [6, 0.34], [4, 0.24]];
+  const starAtlas = pixelArt(128, 32, (c) => {
+    STAR_KINDS.forEach(([n, ri], k) => {
+      const cx = k * 32 + 16, cy = 16, R = 15, rot = -Math.PI / 2;
+      c.fillStyle = '#5a3a0c'; starPath(c, cx, cy, n, R, R * ri + 1.4, rot); c.fill();
+      c.fillStyle = '#d9a63c'; starPath(c, cx, cy, n, R - 1.6, R * ri, rot); c.fill();
+      c.fillStyle = '#ffe08a'; starPath(c, cx - 1, cy - 1, n, (R - 1.6) * 0.62, R * ri * 0.62, rot); c.fill();
+      c.fillStyle = '#fff6cf'; c.fillRect(cx - 2, cy - 2, 3, 3);
+    });
+  });
+  const atlasTex = new THREE.CanvasTexture(starAtlas);
+  atlasTex.magFilter = THREE.NearestFilter; atlasTex.minFilter = THREE.LinearMipmapLinearFilter;
+  U.uAtlas.value = atlasTex;
+
+  const starMat = new THREE.ShaderMaterial({
+    uniforms: U, transparent: true, depthWrite: false,
+    vertexShader: `
+      attribute vec3 aPos;
+      attribute vec4 aInfo; // size, kind, seed, rotation
+      uniform float uTime, uPointerAmp, uAspect;
+      uniform vec2 uPointer, uClear;
+      varying vec2 vUv;
+      varying float vB;
+      void main() {
+        float size = aInfo.x, kind = aInfo.y, seed = aInfo.z;
+        vec3 p = aPos;
+        p.x += sin(uTime * 0.13 + seed * 30.0) * 0.07;
+        p.y += cos(uTime * 0.11 + seed * 20.0) * 0.07;
+        vec2 d = p.xy - uPointer;
+        float infl = uPointerAmp * exp(-dot(d, d) * 0.09);      // stars part around the finger
+        p.xy += normalize(d + 1e-4) * infl * 0.8;
+        float tw = 0.5 + 0.5 * sin(uTime * (0.7 + fract(seed * 7.0) * 1.9) + seed * 50.0);
+        float s = size * (0.88 + 0.12 * tw) * (1.0 + infl * 0.5);
+        float a = aInfo.w + uTime * (fract(seed * 3.0) - 0.5) * 0.25 + infl * 1.2;
+        vec2 q = vec2(position.x * cos(a) - position.y * sin(a), position.x * sin(a) + position.y * cos(a));
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        vec4 cc = projectionMatrix * mv;
+        vec2 o = max(abs(cc.xy / cc.w) - uClear, 0.0) * vec2(uAspect, 1.0);
+        float m = smoothstep(0.0, 0.3, length(o));             // quieter behind the lettering
+        mv.xy += q * s;
+        gl_Position = projectionMatrix * mv;
+        vB = (0.72 + 0.28 * m) * (0.9 + 0.22 * tw) + infl * 0.5;
+        vUv = vec2((kind + uv.x) / 4.0, uv.y);
+      }`,
+    fragmentShader: `
+      uniform sampler2D uAtlas;
+      uniform float uDim;
+      varying vec2 vUv;
+      varying float vB;
+      void main() {
+        vec4 t = texture2D(uAtlas, vUv);
+        if (t.a < 0.5) discard;
+        gl_FragColor = vec4(t.rgb * vB * uDim, 1.0);
+      }`,
+  });
+  let starMesh = null;
+  const starQuad = new THREE.PlaneGeometry(1, 1);
+  // Scatter stars on a jittered grid (even, like a gilded manuscript sky) across a few depth layers.
+  function buildStars(w, h, tanH) {
+    const R = rng(4242);
+    const pos = [], info = [];
+    const cellPx = Math.min(w, h) < 560 ? 62 : 82;
+    const cols = Math.ceil((w * 1.3) / cellPx), rows = Math.ceil((h * 1.3) / cellPx);
+    for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+      const z = STAR_Z + (R() - 0.6) * 5;
+      const hz = tanH * (CAM_Z - z), wz = hz * (w / h), upx = (2 * hz) / h; // world units per screen px at that depth
+      const sx = ((i + 0.15 + R() * 0.7) / cols - 0.5) * 2.6 * wz, sy = ((j + 0.15 + R() * 0.7) / rows - 0.5) * 2.6 * hz;
+      const r = R();
+      const px = r < 0.62 ? 9 + R() * 6 : r < 0.92 ? 16 + R() * 9 : 30 + R() * 14;
+      const kind = px > 28 ? (R() < 0.6 ? 1 : 0) : px > 15 ? (R() < 0.6 ? 0 : 1) : (R() < 0.5 ? 2 : R() < 0.6 ? 3 : 0);
+      pos.push(sx, sy, z);
+      info.push(px * upx, kind, R(), R() * TAU);
     }
     const g = new THREE.InstancedBufferGeometry();
-    g.index = quad.index;
-    g.setAttribute('position', quad.getAttribute('position'));
-    g.setAttribute('uv', quad.getAttribute('uv'));
-    g.setAttribute('aCell', new THREE.InstancedBufferAttribute(cells, 2));
-    g.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seeds, 1));
-    g.instanceCount = n;
-    if (planeMesh) { planeMesh.geometry.dispose(); planeMesh.geometry = g; }
-    else { planeMesh = new THREE.Mesh(g, planeMat); planeMesh.frustumCulled = false; scene.add(planeMesh); }
-    U.uCell.value.set(px, py);
-    U.uHalf.value.set(halfW, halfH);
-    U.uBowl.value = LIFT / (halfW * halfW + halfH * halfH);
+    g.index = starQuad.index;
+    g.setAttribute('position', starQuad.getAttribute('position'));
+    g.setAttribute('uv', starQuad.getAttribute('uv'));
+    g.setAttribute('aPos', new THREE.InstancedBufferAttribute(new Float32Array(pos), 3));
+    g.setAttribute('aInfo', new THREE.InstancedBufferAttribute(new Float32Array(info), 4));
+    g.instanceCount = pos.length / 3;
+    if (starMesh) { starMesh.geometry.dispose(); starMesh.geometry = g; }
+    else { starMesh = new THREE.Mesh(g, starMat); starMesh.frustumCulled = false; starMesh.renderOrder = -1; scene.add(starMesh); }
   }
+
+  // Falling stars with wavy golden tails (image 7)
+  const cometTex = (() => {
+    const cv = document.createElement('canvas'); cv.width = 16; cv.height = 48;
+    const c = cv.getContext('2d');
+    for (let y = 2; y < 38; y++) {
+      const x = Math.round(8 + Math.sin(y * 0.42) * 2.6);
+      c.globalAlpha = 0.25 + 0.75 * (y / 38);
+      c.fillStyle = y % 3 === 0 ? '#ffe08a' : '#d9a63c'; c.fillRect(x, y, 1, 1);
+      if (y > 24) { c.fillStyle = '#d9a63c'; c.fillRect(x + 1, y, 1, 1); }
+    }
+    c.globalAlpha = 1;
+    c.drawImage(pixelArt(16, 16, (q) => { q.fillStyle = '#5a3a0c'; starPath(q, 8, 8, 6, 7, 3, -Math.PI / 2); q.fill(); q.fillStyle = '#ffe08a'; starPath(q, 8, 8, 6, 5.5, 2.2, -Math.PI / 2); q.fill(); q.fillStyle = '#fff6cf'; q.fillRect(7, 7, 2, 2); }), 0, 34);
+    const t = new THREE.CanvasTexture(cv); t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  })();
+  const comets = [0, 1, 2, 3].map((i) => {
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: cometTex, transparent: true, depthWrite: false }));
+    sp.center.set(0.5, 0.1);
+    sp.userData = { u: (i * 0.618) % 1, v: (i * 0.37 + 0.2) % 1, speed: 0.012 + (i % 3) * 0.004 };
+    sp.renderOrder = -1;
+    scene.add(sp);
+    return sp;
+  });
+  const heav = { visW: 20, visH: 12 };
+
+  // A mosaic sun with a face and a crescent moon in profile (images 5 and 7), as pixel art
+  const SUN = pixelArt(48, 48, (c) => {
+    const cx = 24, cy = 24;
+    for (let i = 0; i < 16; i++) { // flame-like rays, alternating long and short
+      const a = (i / 16) * TAU, L = i & 1 ? 18 : 23, w = 0.16;
+      c.fillStyle = i & 1 ? '#c98f2c' : '#e7b445';
+      c.beginPath();
+      c.moveTo(cx + Math.cos(a - w) * 11, cy + Math.sin(a - w) * 11);
+      c.quadraticCurveTo(cx + Math.cos(a + 0.12) * (L * 0.7), cy + Math.sin(a + 0.12) * (L * 0.7), cx + Math.cos(a + 0.08) * L, cy + Math.sin(a + 0.08) * L);
+      c.lineTo(cx + Math.cos(a + w) * 11, cy + Math.sin(a + w) * 11);
+      c.closePath(); c.fill();
+    }
+    c.fillStyle = '#7a5214'; c.beginPath(); c.arc(cx, cy, 13, 0, TAU); c.fill();
+    c.fillStyle = '#efbe4f'; c.beginPath(); c.arc(cx, cy, 12, 0, TAU); c.fill();
+    c.fillStyle = '#ffe08a'; c.beginPath(); c.arc(cx - 3, cy - 3, 7, 0, TAU); c.fill();
+    c.fillStyle = '#efbe4f'; c.beginPath(); c.arc(cx - 1, cy - 1, 7, 0, TAU); c.fill();
+    c.fillStyle = '#5a3a0c';
+    c.fillRect(19, 21, 3, 1); c.fillRect(26, 21, 3, 1);       // brows
+    c.fillRect(20, 23, 2, 2); c.fillRect(27, 23, 2, 2);       // eyes
+    c.fillRect(24, 23, 1, 5); c.fillRect(23, 28, 3, 1);       // nose
+    c.fillStyle = '#9a3a14'; c.fillRect(22, 31, 5, 1); c.fillRect(23, 32, 3, 1); // mouth
+    c.fillStyle = '#d8673a'; c.fillRect(18, 27, 2, 1); c.fillRect(29, 27, 2, 1); // cheeks
+  });
+  const MOON = pixelArt(48, 48, (c) => {
+    c.fillStyle = '#4f5a60'; c.beginPath(); c.arc(25, 24, 20, 0, TAU); c.fill();
+    c.fillStyle = '#d5dcdf'; c.beginPath(); c.arc(25, 24, 19, 0, TAU); c.fill();
+    c.fillStyle = '#9aa6ac'; c.beginPath(); c.arc(28, 27, 17, 0, TAU); c.fill();
+    c.fillStyle = '#d5dcdf'; c.beginPath(); c.arc(23, 22, 17, 0, TAU); c.fill();
+    c.globalCompositeOperation = 'destination-out';
+    c.beginPath(); c.arc(36, 19, 16, 0, TAU); c.fill();
+    c.globalCompositeOperation = 'source-over';
+    c.fillStyle = '#d5dcdf'; c.beginPath(); c.moveTo(19, 24); c.lineTo(24.5, 28); c.lineTo(19, 30); c.closePath(); c.fill(); // nose
+    c.fillStyle = '#4f5a60'; c.beginPath(); c.moveTo(20, 29.6); c.lineTo(24.5, 28); c.lineTo(24.5, 28.8); c.lineTo(20, 30.6); c.fill();
+    c.fillRect(15, 21, 3, 1); c.fillRect(16, 22, 1, 1);        // eye
+    c.fillRect(17, 33, 3, 1);                                   // mouth
+    c.fillStyle = '#ffffff'; c.fillRect(11, 15, 2, 1); c.fillRect(9, 20, 1, 3);
+  });
+  const orbs = [SUN, MOON].map((cv, i) => {
+    const t = new THREE.CanvasTexture(cv); t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; t.colorSpace = THREE.SRGBColorSpace;
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false }));
+    sp.userData = { home: new THREE.Vector3(), phase: i * 2.1 };
+    sp.renderOrder = 0; // in front of the star field
+    scene.add(sp);
+    return sp;
+  });
 
   /* ------------------------------ gilded 3D lettering ------------------------------ */
   // Matcaps painted on a canvas: burnished gold for the faces, verdigris bronze for the sides.
@@ -514,14 +568,6 @@ window.addEventListener('load', function () {
       '.......sS.......', '.......sS.......', '.......sS.......', '.......sS.......', '.......sS.......', '.......sS.......',
       '.......sS.......', '.......sS.......', '.......sS.......', '...dgggGGgggd...', '...ddddggdddd...', '.......vd.......',
       '.......Vv.......', '.......vd.......', '......gGgd......', '.......dd.......'],
-    [ // tower
-      '...g.gg.gg.g....', '...gggggggggg...', '...gGGGGGGGgd...', '....gvvvvvvd....', '....gvVvvvvd....', '....gvVkkvvd....',
-      '....gvVkkvvd....', '....gvVvvvvd....', '....gvvvvvvd....', '....gvVvvkvd....', '....gvVvvvvd....', '...gvvVvvvvvd...',
-      '...gvVvkkvvvd...', '...gvVkkkkvvd...', '..ggggggggggdd..', '..dddddddddddd..'],
-    [ // crescent moon with a face
-      '.....gggg.......', '...gGGgg........', '..gGgg..........', '.gGgd...........', '.gGd............', 'gGgd....k.......',
-      'gGd.....kk......', 'gGd.............', 'gGd.............', 'gGgd............', 'gGgd..kk........', '.gGgd...........',
-      '.gGggd..........', '..gGggd.........', '...gGGgggd......', '.....ggggd......'],
     [ // shield
       '..kkkkkkkkkkkk..', '..kGGGGGGGGGGk..', '..kGrrrggrrrdk..', '..kGrrrggrrrdk..', '..kGrrrggrrrdk..', '..kGggggggggdk..',
       '..kGggggggggdk..', '..kGrrrggrrrdk..', '...kGrrggrrdk...', '...kGrrggrrdk...', '....kGrggrdk....', '.....kGggdk.....',
@@ -1275,16 +1321,23 @@ window.addEventListener('load', function () {
     U.uClear.value.set(Math.min(0.98, ((L.w * s) / visW0) * 1.12), Math.min(0.95, ((L.h * s) / visH0) * 1.15));
     U.uAspect.value = aspect;
 
-    // relics sit in the four corners of the inner page
+    // sword and shield in the lower corners of the inner page
     const fxW = (FR.fx / w) * visW0, fxH = (FR.fx / h) * visH0;
     const rs = Math.min(visW0, visH0) * (portrait ? 0.1 : 0.11);
     const hx = visW0 / 2 - fxW - rs * 0.85, hy = visH0 / 2 - fxH - rs * 0.85;
-    const homes = [[-hx, hy], [hx, hy], [-hx, -hy], [hx, -hy]];
-    relics.forEach((sp, i) => { sp.userData.home.set(homes[i][0], homes[i][1], 0.5); sp.scale.setScalar(rs); });
+    relics.forEach((sp, i) => { sp.userData.home.set(i ? hx : -hx, -hy, 0.5); sp.scale.setScalar(rs); });
 
-    const dist = CAM_Z - BASE_Z, hh = tanH * dist, hw = hh * aspect;
-    const charPx = Math.min(w, h) < 560 ? 13 : 15;
-    buildPlane(hw * MARGIN, hh * MARGIN, (charPx * 2 * hh) / h);
+    // the sky: mosaic plane, stars, sun and moon (sized at their own depth)
+    const skyH = tanH * (CAM_Z - SKY_Z) * 1.25, skyW = skyH * aspect;
+    skyMesh.scale.set(skyW * 2, skyH * 2, 1);
+    U.uHalf.value.set(skyW, skyH);
+    U.uTile.value = ((Math.min(w, h) < 560 ? 6 : 7) * 2 * tanH * (CAM_Z - SKY_Z)) / h;
+    buildStars(w, h, tanH);
+    const OZ = -5, kz = (CAM_Z - OZ) / CAM_Z;
+    const os = Math.min(visW0, visH0) * kz * (portrait ? 0.24 : 0.27);
+    const ox = visW0 * kz / 2 - fxW * kz - os * 0.62, oy = visH0 * kz / 2 - fxH * kz - os * 0.62;
+    orbs.forEach((sp, i) => { sp.userData.home.set(i ? ox : -ox, oy, OZ); sp.scale.setScalar(os); });
+    heav.visW = visW0 * ((CAM_Z - STAR_Z) / CAM_Z); heav.visH = visH0 * ((CAM_Z - STAR_Z) / CAM_Z); heav.upx = (visH0 * (CAM_Z - STAR_Z) / CAM_Z) / h;
     if (S.terr) layoutGame();
   }
   let resizeRaf = 0;
@@ -1358,16 +1411,11 @@ window.addEventListener('load', function () {
     spin.vy = clamp(spin.vy, -16, 16);
   });
 
-  const surfBase = (x, y) => BASE_Z + U.uBowl.value * (x * x + y * y);
   function updatePointerOnPlane(dt) {
     if (ptr.active) {
       ray.setFromCamera(ptr.ndc, camera);
-      let z = BASE_Z;
-      for (let i = 0; i < 4; i++) {
-        hitPlane.constant = -z;
-        if (!ray.ray.intersectPlane(hitPlane, hit)) break;
-        z = surfBase(hit.x, hit.y);
-      }
+      hitPlane.constant = -STAR_Z;
+      ray.ray.intersectPlane(hitPlane, hit);
       if (U.uPointer.value.x > 900) U.uPointer.value.set(hit.x, hit.y);
       const a = 1 - Math.exp(-dt * 14);
       U.uPointer.value.x += (hit.x - U.uPointer.value.x) * a;
@@ -1415,6 +1463,22 @@ window.addEventListener('load', function () {
       sp.material.rotation = Math.sin(time * 0.6 + ph) * 0.12 * MOTION;
     });
 
+    orbs.forEach((sp, i) => {
+      const h = sp.userData.home;
+      sp.position.set(h.x, h.y + Math.sin(time * 0.5 + sp.userData.phase) * 0.12 * MOTION, h.z);
+      sp.material.rotation = i === 0 ? Math.sin(time * 0.3) * 0.08 * MOTION : Math.sin(time * 0.4 + 1) * 0.05 * MOTION;
+    });
+    comets.forEach((sp) => {
+      const d = sp.userData;
+      d.v -= d.speed * dt * MOTION; d.u -= d.speed * 0.35 * dt * MOTION;
+      if (d.v < -0.1) { d.v = 1.1; d.u = Math.random() * 1.2 - 0.1; }
+      if (d.u < -0.1) d.u += 1.2;
+      sp.position.set((d.u - 0.5) * heav.visW * 1.1, (d.v - 0.5) * heav.visH * 1.1, STAR_Z + 1);
+      const px = Math.min(window.innerWidth, window.innerHeight) < 560 ? 30 : 40;
+      sp.scale.set(px * heav.upx, px * 3 * heav.upx, 1);
+      sp.material.rotation = -0.33;
+      sp.material.opacity = Math.min(1, Math.min(d.v + 0.1, 1.1 - d.v) * 5) * (1 - 0.6 * mix);
+    });
     camera.position.x = Math.sin(time * 0.17) * 2.2;
     camera.position.y = Math.sin(time * 0.13 + 1.0) * 0.9;
     camera.lookAt(0, 0, 0);
@@ -1426,6 +1490,7 @@ window.addEventListener('load', function () {
       lastMix = mix;
       faceMat.opacity = sideMat.opacity = redMat.opacity = 1 - 0.85 * mix;
       relics.forEach((sp) => { sp.material.opacity = 1 - 0.9 * mix; });
+      orbs.forEach((sp) => { sp.material.opacity = 1 - 0.75 * mix; });
       fit.position.z = -5 * mix;
       U.uDim.value = 1 - 0.35 * mix;
     }

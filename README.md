@@ -1,7 +1,7 @@
 # Coding Club Meeting invite (Siege edition)
 
 Medieval / pixel-art Three.js invite: **Coding Club Meeting, Mr. Derrick's classroom, Monday, December 7th.**
-Drag or tap the gilded 3D lettering to spin it, or hit **Play Siege** for a 1v1 catapult duel:
+Gilded 3D lettering floats over a lapis mosaic sky of pixel-art gold stars, falling stars, and a sun and moon with faces. Drag or tap the lettering to spin it, or hit **Play Siege** for a 1v1 catapult duel:
 
 - **Versus CPU** (Squire / Knight / King) or **Local Duel** (2 players, 1 device)
 - Drag back from anywhere to aim (angle + power), release to loose. Only the start of the arc is previewed, and the wind isn't.
