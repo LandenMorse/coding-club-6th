@@ -1,0 +1,15 @@
+{
+  "name": "coding-club-6th",
+  "version": "1.0.0",
+  "description": "Medieval pixel-art Three.js invite for the Coding Club meeting, with a 1v1 catapult duel",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "esbuild": "^0.28.2",
+    "opentype.js": "^1.3.4",
+    "qrcode": "^1.5.4",
+    "three": "^0.187.0"
+  },
+  "private": true
+}
