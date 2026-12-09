@@ -1,15 +1,12 @@
 {
-  "name": "coding-club-6th",
+  "name": "catapult-challenge",
   "version": "1.0.0",
-  "description": "Medieval pixel-art Three.js invite for the Coding Club meeting, with a 1v1 catapult duel",
+  "description": "Pass-the-Chromebook catapult game for TK-6th graders: one shot per student, endless procedurally generated targets",
   "scripts": {
     "build": "node build.mjs"
   },
   "dependencies": {
-    "esbuild": "^0.28.2",
-    "opentype.js": "^1.3.4",
-    "qrcode": "^1.5.4",
-    "three": "^0.187.0"
+    "opentype.js": "^1.3.4"
   },
   "private": true
 }

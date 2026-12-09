@@ -1,29 +1,45 @@
-# Coding Club Meeting invite (Siege edition)
+# Catapult Challenge
 
-Medieval / pixel-art Three.js invite: **Coding Club Meeting, Mr. Derrick's classroom, Monday, December 7th.**
-Gilded 3D lettering floats over a lapis mosaic sky of pixel-art gold stars, falling stars, and a sun and moon with faces. Drag or tap the lettering to spin it, or hit **Play Siege** for a 1v1 catapult duel:
+A pass-the-Chromebook catapult game for TK–6th graders, forked from the Coding Club **Siege** catapult duel.
+Same aim-and-launch catapult, but instead of fighting a knight, the class takes turns shooting at **endless, procedurally generated targets**: bullseyes, crate stacks, training dummies, treasure chests and balloons, on new hills (with stone walls and day/dusk/night skies) every level.
 
-- **Versus CPU** (Squire / Knight / King) or **Local Duel** (2 players, 1 device)
-- Drag back from anywhere to aim (angle + power), release to loose. Only the start of the arc is previewed, and the wind isn't.
-- Keyboard: arrows (or WASD) set angle and power, Space fires, Shift for fine steps, Esc leaves.
-- Boulders carve craters in the terrain. After each match a card promotes the STEM RAP catapult volunteer drive, with a QR code and a link to the sign-up form.
+## How a class plays
 
-`index.html` is a single self-contained file (Three.js, fonts, QR code and game inlined), so it works on GitHub Pages or by double-clicking it.
+1. The teacher opens the game, picks **Grades** (TK-2 / 3-4 / 5-6), and presses **Start!** (it goes full screen).
+2. A **"Shooter N — I'm ready!"** card comes up. The student taps it, drags back from anywhere to aim, and lets go (or taps **FIRE!**).
+3. Each student gets **one shot**. A result card shows *Hit!* or *Miss!* with a hint ("Try MORE power"), then **Pass it on >>**.
+4. The class shares one score. Clear every target and a brand-new level is generated. It never runs out.
+
+### Built so turns don't interfere
+- Every shooter starts from the same aim (45°, 50%) — nobody inherits the last kid's settings.
+- Input is locked during the flight and on the hand-off cards; the card buttons stay disabled for a moment (with a fill bar) so a stray tap or a hand still on the trackpad can't skip a turn.
+- The tap that presses "I'm ready" never counts as an aim.
+- **HOLD FOR MENU** (bottom right) needs a one-second press, so students can't quit by accident. Teachers use it to change settings.
+- Progress (level, shot number, score, settings) saves on the device, so a closed tab or a dead battery resumes where the class left off.
+- A small red flag marks where the last shot landed, so the next student can learn from it.
+
+### Grade settings
+| Grades | Wind | Aim guide | Targets | Extras |
+|---|---|---|---|---|
+| TK-2 | none | whole flight path | big, very forgiving | |
+| 3-4 | light | half the path | medium | occasional stone walls |
+| 5-6 | real (watch the flag) | just the start | normal | more stone walls |
+
+**Launch by:** *Letting go* (drag and release, like the original) or *FIRE button* (drag to aim, then tap FIRE — easier for little hands and trackpads).
+Keyboard works too: arrows / WASD to aim, Space to launch.
+
+## Chromebooks
+`index.html` is one self-contained file (~150 KB, no internet needed, no WebGL). Download it to the Chromebook and open it from Files, or host it on GitHub Pages. It's drawn on a small pixel canvas, so it runs smoothly on low-end Chromebooks.
 
 ## Edit and rebuild
-
-Edit `src/template.html` (the form link is `FORM_URL` in `build.mjs`), then:
+Edit `src/template.html`, then:
 
 ```
 npm install
 npm run build   # regenerates index.html
 ```
 
-## Deploy
-
-Settings -> Pages -> Deploy from a branch -> `main` / `(root)`, or use the included Pages workflow.
+`DEBUG=1 npm run build` exposes `window.__cc` for testing.
 
 ## Credits
-
-Fonts (SIL Open Font License, see `fonts/OFL-*.txt`): UnifrakturMaguntia, Cinzel, Pirata One, VT323.
-Art direction inspired by illuminated-manuscript borders and gilded relic panels.
+Fonts (SIL Open Font License, see `fonts/OFL-*.txt`): Pirata One, VT323.
