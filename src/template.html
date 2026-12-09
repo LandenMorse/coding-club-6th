@@ -2,9 +2,10 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <meta name="theme-color" content="#0a0806">
 <title>Catapult Challenge</title>
+<meta name="claude:search" content="A pixel-art catapult game for a classroom: students pass one device around and each takes a single shot, dragging back to aim at bullseyes, crates, training dummies, chests and balloons. Every cleared level generates new hills and targets forever. Medieval gilded frame, parchment cards, shared class score, grade presets for younger and older kids.">
 <meta name="description" content="A pass-the-Chromebook catapult game: every student takes one shot at endless, procedurally generated targets.">
 <style>
 /*__UIFONTS__*/
@@ -1074,8 +1075,12 @@ window.addEventListener('load', function () {
   $('resGo').addEventListener('click', passOn);
   function goFull() { const el = document.documentElement; if (!document.fullscreenElement && el.requestFullscreen) el.requestFullscreen().catch(() => {}); }
   $('mGo').addEventListener('click', () => { audio(); goFull(); startGame(false); });
+  // tap twice to wipe the class's progress (no confirm(): some school browsers and embeds block it)
+  let newArmed = 0;
   $('mNew').addEventListener('click', () => {
-    if (!confirm('Start a brand-new class game? The current level and score will be cleared.')) return;
+    const btn = $('mNew');
+    if (!newArmed) { newArmed = setTimeout(() => { newArmed = 0; btn.textContent = 'New class game'; }, 3000); btn.textContent = 'Tap again to erase progress'; return; }
+    clearTimeout(newArmed); newArmed = 0; btn.textContent = 'New class game';
     save = null; audio(); goFull(); startGame(true);
   });
   $('mFull').addEventListener('click', () => { if (document.fullscreenElement) document.exitFullscreen(); else goFull(); });
